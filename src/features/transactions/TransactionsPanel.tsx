@@ -23,7 +23,7 @@ import { useForm } from "@mantine/form";
 import { useDebouncedValue, useMediaQuery } from "@mantine/hooks";
 import { notifications } from "@mantine/notifications";
 import { IconEdit, IconTrash } from "@tabler/icons-react";
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   MantineReactTable,
   useMantineReactTable,
@@ -33,7 +33,13 @@ import {
 } from "mantine-react-table-open";
 import dayjs from "dayjs";
 import { useEffect, useMemo, useState } from "react";
-import { createTransaction, deleteTransaction, listTransactions, updateTransaction } from "./transactionsApi";
+import {
+  createTransaction,
+  deleteTransaction,
+  listTransactions,
+  updateTransaction,
+  type ListTransactionsResult
+} from "./transactionsApi";
 import type { Transaction, TransactionType } from "./types";
 
 const CATEGORY_SUGGESTIONS = [
@@ -64,8 +70,23 @@ function filtersKey(filters: MRT_ColumnFiltersState) {
   return JSON.stringify(filters.map((f) => ({ id: f.id, value: f.value })));
 }
 
+/**
+ * Smooth pagination within the same session only. Avoids showing another user's rows as placeholder
+ * after login (unlike `keepPreviousData`, which can bridge distinct `sessionKey` values).
+ */
+function keepPreviousPageDataForSession(sessionKey: string) {
+  return (
+    previousData: ListTransactionsResult | undefined,
+    previousQuery: { queryKey: readonly unknown[] } | undefined
+  ): ListTransactionsResult | undefined => {
+    const key = previousQuery?.queryKey;
+    if (!previousData || !key || key[2] !== sessionKey) return undefined;
+    return previousData;
+  };
+}
+
 /** Main transactions feature: Mantine React Table wired to `listTransactions` and CRUD mutations. */
-export default function TransactionsPanel() {
+export default function TransactionsPanel({ sessionKey }: { sessionKey: string }) {
   const theme = useMantineTheme();
   const { colorScheme } = useMantineColorScheme();
   const isDark = colorScheme === "dark";
@@ -124,6 +145,7 @@ export default function TransactionsPanel() {
     queryKey: [
       "transactions",
       "list",
+      sessionKey,
       pagination.pageIndex,
       pagination.pageSize,
       serializedStartDate,
@@ -142,7 +164,7 @@ export default function TransactionsPanel() {
         page: pagination.pageIndex + 1,
         limit: pagination.pageSize
       }),
-    placeholderData: keepPreviousData
+    placeholderData: keepPreviousPageDataForSession(sessionKey)
   });
 
   const rows = data?.items ?? [];
@@ -284,7 +306,9 @@ export default function TransactionsPanel() {
       category: "",
       amount: "0",
       type: "expense" as TransactionType,
-      description: ""
+      description: "",
+      /** `YYYY-MM-DD` string so Mantine `DatePickerInput` stays controlled and shows today by default. */
+      date: dayjs().format("YYYY-MM-DD")
     },
     validate: {
       category: (value) => (value.trim().length === 0 ? "Category is required." : null),
@@ -294,9 +318,16 @@ export default function TransactionsPanel() {
         if (parsed <= 0) return "Amount must be greater than 0.";
         return null;
       },
-      type: (value) => (value === "income" || value === "expense" ? null : "Type is required.")
+      type: (value) => (value === "income" || value === "expense" ? null : "Type is required."),
+      date: (value) => {
+        if (value == null || value === "") return "Date is required.";
+        if (typeof value === "string" && value.trim() === "") return "Date is required.";
+        return dayjs(value).isValid() ? null : "Date is required.";
+      }
     }
   });
+
+  const createDateInputProps = createForm.getInputProps("date");
 
   const editForm = useForm({
     initialValues: {
@@ -318,6 +349,8 @@ export default function TransactionsPanel() {
       date: new Date(editing.date)
     });
   }, [editing]);
+
+  const editDateInputProps = editForm.getInputProps("date");
 
   const columns = useMemo<MRT_ColumnDef<Transaction>[]>(
     () => [
@@ -515,19 +548,25 @@ export default function TransactionsPanel() {
       <Card withBorder>
         <form
           onSubmit={createForm.onSubmit((values) => {
+            const parsedDate = dayjs(values.date);
+            if (!parsedDate.isValid()) {
+              createForm.setFieldError("date", "Date is required.");
+              return;
+            }
             createMutation.mutate(
               {
                 amount: Number(values.amount),
                 category: values.category.trim(),
                 type: values.type,
                 description: normalizeText(values.description).trim(),
-                date: new Date().toISOString()
+                date: parsedDate.startOf("day").toDate().toISOString()
               },
               {
                 onSuccess: () => {
                   createForm.reset();
                   createForm.setFieldValue("type", "expense");
                   createForm.setFieldValue("amount", "0");
+                  createForm.setFieldValue("date", dayjs().format("YYYY-MM-DD"));
                 }
               }
             );
@@ -547,6 +586,20 @@ export default function TransactionsPanel() {
               {...createForm.getInputProps("type")}
             />
             <TextInput label="Description" {...createForm.getInputProps("description")} />
+            <DatePickerInput
+              label="Date"
+              valueFormat="YYYY-MM-DD"
+              clearable={false}
+              {...createDateInputProps}
+              onChange={(value) => {
+                createForm.clearFieldError("date");
+                if (value != null && dayjs(value).isValid()) {
+                  createDateInputProps.onChange(dayjs(value).format("YYYY-MM-DD"));
+                } else {
+                  createDateInputProps.onChange(value);
+                }
+              }}
+            />
             <Button mt="auto" type="submit" loading={createMutation.isPending}>
               Add Transaction
             </Button>
@@ -564,6 +617,11 @@ export default function TransactionsPanel() {
         <form
           onSubmit={editForm.onSubmit((values) => {
             if (!editing) return;
+            const parsed = dayjs(values.date);
+            if (!parsed.isValid()) {
+              editForm.setFieldError("date", "Invalid date.");
+              return;
+            }
             updateMutation.mutate({
               id: editing._id,
               payload: {
@@ -571,7 +629,7 @@ export default function TransactionsPanel() {
                 category: values.category,
                 type: values.type,
                 description: normalizeText(values.description).trim() || undefined,
-                date: values.date.toISOString()
+                date: parsed.toISOString()
               }
             });
           })}
@@ -588,7 +646,15 @@ export default function TransactionsPanel() {
               {...editForm.getInputProps("type")}
             />
             <TextInput label="Description" {...editForm.getInputProps("description")} />
-            <DateTimePicker label="Date" valueFormat="YYYY-MM-DD HH:mm" {...editForm.getInputProps("date")} />
+            <DateTimePicker
+              label="Date"
+              valueFormat="YYYY-MM-DD HH:mm"
+              {...editDateInputProps}
+              onChange={(value) => {
+                editForm.clearFieldError("date");
+                editDateInputProps.onChange(value);
+              }}
+            />
             <Group justify="flex-end" mt="md">
               <Button variant="default" onClick={() => setEditing(null)} type="button">
                 Cancel

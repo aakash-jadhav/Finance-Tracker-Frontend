@@ -32,7 +32,7 @@ describe("TransactionsPanel", () => {
   it("renders empty state", async () => {
     render(
       <AllProviders>
-        <TransactionsPanel />
+        <TransactionsPanel sessionKey="test-session" />
       </AllProviders>
     );
 
@@ -56,7 +56,7 @@ describe("TransactionsPanel", () => {
 
     render(
       <AllProviders>
-        <TransactionsPanel />
+        <TransactionsPanel sessionKey="test-session" />
       </AllProviders>
     );
 
@@ -68,7 +68,7 @@ describe("TransactionsPanel", () => {
   it("accepts category input on add form", async () => {
     render(
       <AllProviders>
-        <TransactionsPanel />
+        <TransactionsPanel sessionKey="test-session" />
       </AllProviders>
     );
 
@@ -83,7 +83,7 @@ describe("TransactionsPanel", () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     render(
       <AllProviders>
-        <TransactionsPanel />
+        <TransactionsPanel sessionKey="test-session" />
       </AllProviders>
     );
 

@@ -17,6 +17,7 @@ import { clearAccessToken, getAccessToken } from "./features/auth/storage/authSt
 import { useState } from "react";
 import DashboardPanel from "./features/dashboard/DashboardPanel";
 import TransactionsPanel from "./features/transactions/TransactionsPanel";
+import { queryClient } from "./lib/queryClient";
 
 /** Switches between light and dark Mantine color schemes (persisted via provider). */
 function ColorSchemeToggle() {
@@ -41,6 +42,7 @@ export default function App() {
 
   const onLogout = () => {
     clearAccessToken();
+    queryClient.clear();
     setToken(null);
   };
 
@@ -94,8 +96,8 @@ export default function App() {
         ) : (
           <Container size="lg">
             <Stack gap="md">
-              <DashboardPanel />
-              <TransactionsPanel />
+              <DashboardPanel sessionKey={token} />
+              <TransactionsPanel sessionKey={token} />
             </Stack>
           </Container>
         )}

@@ -63,26 +63,54 @@ function getMonthIndex(monthValue: string): number {
   return MONTH_SHORT_NAMES.findIndex((m) => m.toLowerCase() === shortMonth);
 }
 
+type DashboardPanelProps = { sessionKey: string };
+
 /** Fetches `/dashboard/summary` and expense transactions, then renders Mantine charts. */
-export default function DashboardPanel() {
+export default function DashboardPanel({ sessionKey }: DashboardPanelProps) {
   const theme = useMantineTheme();
   const colorScheme = useComputedColorScheme("light");
   const isDark = colorScheme === "dark";
 
-  const { data, isLoading, error } = useQuery({ queryKey: ["dashboard"], queryFn: fetchDashboard });
+  const { data, isPending: summaryPending, error } = useQuery({
+    queryKey: ["dashboard", sessionKey],
+    queryFn: fetchDashboard,
+  });
 
   const {
     data: expenseTransactions,
-    isLoading: expenseBreakdownLoading,
+    isPending: expenseBreakdownPending,
     error: expenseBreakdownError,
   } = useQuery({
-    queryKey: ["transactions", "expense-by-category"],
+    queryKey: ["transactions", "expense-by-category", sessionKey],
     queryFn: () => listAllTransactions({ type: "expense" }),
   });
 
-  if (isLoading) return <Skeleton h={400} />;
   if (error) return <Text c="red">{(error as Error).message}</Text>;
-  if (!data) return <Text>No dashboard data yet.</Text>;
+
+  if (summaryPending || !data) {
+    return (
+      <Card withBorder radius="md" p="lg">
+        <Title order={3} mb="md">
+          Dashboard
+        </Title>
+        <SimpleGrid cols={{ base: 1, sm: 3 }} mb="lg">
+          <Skeleton height={72} radius="md" />
+          <Skeleton height={72} radius="md" />
+          <Skeleton height={72} radius="md" />
+        </SimpleGrid>
+        <SimpleGrid cols={{ base: 1, lg: 2 }} spacing="lg">
+          <Stack gap="sm">
+            <Skeleton height={28} width={220} radius="sm" />
+            <Skeleton height={260} radius="md" />
+          </Stack>
+          <Stack gap="sm">
+            <Skeleton height={28} width={180} radius="sm" />
+            <Skeleton height={260} radius="md" />
+          </Stack>
+        </SimpleGrid>
+      </Card>
+    );
+  }
 
   const merged = MONTH_SHORT_NAMES.map((month) => ({ month, income: 0, expense: 0 }));
   for (const item of data.chart) {
@@ -152,18 +180,18 @@ export default function DashboardPanel() {
 
         <Stack gap="sm" style={{ minWidth: 0 }}>
           <Title order={4}>Expenses by category</Title>
-          {expenseBreakdownLoading && <Skeleton h={260} radius="md" />}
+          {expenseBreakdownPending && <Skeleton h={260} radius="md" />}
           {expenseBreakdownError && (
             <Text c="red" size="sm">
               {(expenseBreakdownError as Error).message}
             </Text>
           )}
-          {!expenseBreakdownLoading && !expenseBreakdownError && expenseByCategory.length === 0 && (
+          {!expenseBreakdownPending && !expenseBreakdownError && expenseByCategory.length === 0 && (
             <Text c="dimmed" size="sm">
               No expense transactions yet. Add expenses to see a breakdown by category.
             </Text>
           )}
-          {!expenseBreakdownLoading && !expenseBreakdownError && expenseByCategory.length > 0 && (
+          {!expenseBreakdownPending && !expenseBreakdownError && expenseByCategory.length > 0 && (
             <Box w="100%" miw={0} h={260} mih={260}>
               <Group justify="center" align="center" h="100%">
                 <DonutChart

@@ -31,12 +31,12 @@ describe("DashboardPanel", () => {
 
     render(
       <AllProviders>
-        <DashboardPanel />
+        <DashboardPanel sessionKey="test-session" />
       </AllProviders>
     );
 
     expect(await screen.findByText("Dashboard")).toBeInTheDocument();
-    expect(screen.getByText("Income")).toBeInTheDocument();
+    expect(await screen.findByText("Income")).toBeInTheDocument();
     expect(screen.getByText("Expense")).toBeInTheDocument();
     expect(screen.getByText("Balance")).toBeInTheDocument();
     expect(screen.getByText("₹30000.00")).toBeInTheDocument();
